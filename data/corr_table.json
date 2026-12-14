@@ -1,0 +1,86 @@
+{
+ "cross_game": {
+  "rho": 0.0,
+  "se": 0.018,
+  "n_pairs": 11668,
+  "n_games": 7701,
+  "ll_gain_vs_indep": 0.0
+ },
+ "draw_total": {
+  "rho": -0.13,
+  "se": 0.063,
+  "n_pairs": 5324,
+  "n_games": 397,
+  "ll_gain_vs_indep": 9.02
+ },
+ "prop_prop": {
+  "rho": -0.035,
+  "se": 0.036,
+  "n_pairs": 2327,
+  "n_games": 24,
+  "ll_gain_vs_indep": 0.48
+ },
+ "prop_same_player": {
+  "rho": 0.12,
+  "se": 0.129,
+  "n_pairs": 321,
+  "n_games": 18,
+  "ll_gain_vs_indep": 0.79
+ },
+ "prop_total": {
+  "rho": 0.045,
+  "se": 0.09,
+  "n_pairs": 4056,
+  "n_games": 20,
+  "ll_gain_vs_indep": 1.32
+ },
+ "side_side": {
+  "rho": 0.69,
+  "se": 0.023,
+  "n_pairs": 59974,
+  "n_games": 4491,
+  "ll_gain_vs_indep": 4866.05
+ },
+ "side_teamtotal": {
+  "rho": 0.41,
+  "se": 0.021,
+  "n_pairs": 58167,
+  "n_games": 397,
+  "ll_gain_vs_indep": 806.23
+ },
+ "side_total_dog": {
+  "rho": 0.08,
+  "se": 0.03,
+  "n_pairs": 151791,
+  "n_games": 2425,
+  "ll_gain_vs_indep": 112.74
+ },
+ "side_total_fav": {
+  "rho": 0.005,
+  "se": 0.051,
+  "n_pairs": 40690,
+  "n_games": 2394,
+  "ll_gain_vs_indep": 0.01
+ },
+ "teamtotal_teamtotal": {
+  "rho": 0.345,
+  "se": 0.036,
+  "n_pairs": 27581,
+  "n_games": 397,
+  "ll_gain_vs_indep": 336.85
+ },
+ "teamtotal_total": {
+  "rho": 0.48,
+  "se": 0.026,
+  "n_pairs": 77481,
+  "n_games": 397,
+  "ll_gain_vs_indep": 1903.1
+ },
+ "total_total": {
+  "rho": 0.51,
+  "se": 0.036,
+  "n_pairs": 21976,
+  "n_games": 396,
+  "ll_gain_vs_indep": 611.79
+ }
+}

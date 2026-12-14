@@ -1,0 +1,18 @@
+# recorded data and replay outputs (gigabytes; rebuilt from the raw recordings, see README)
+data/raw
+data/norm
+data/hist/
+out/
+logs/
+*.parquet
+*.log
+# python / OS
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.env
+
+# personal notes, not part of the submission
+STUDY_GUIDE.md
+EMAIL_DRAFT.md

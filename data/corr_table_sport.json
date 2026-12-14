@@ -1,0 +1,110 @@
+{
+ "pooled_train": {
+  "draw_total": -0.17,
+  "side_side": 0.6499999999999999,
+  "side_teamtotal": 0.4049999999999999,
+  "side_total_dog": 0.15499999999999992,
+  "side_total_fav": 0.05499999999999993,
+  "teamtotal_teamtotal": 0.28,
+  "teamtotal_total": 0.505,
+  "total_total": 0.5549999999999998
+ },
+ "by_sport": {
+  "draw_total|soccer": {
+   "rho": -0.17,
+   "n_games": 1480
+  },
+  "side_side|basketball": {
+   "rho": 0.66,
+   "n_games": 193
+  },
+  "side_side|esports": {
+   "rho": 0.58,
+   "n_games": 1387
+  },
+  "side_side|football": {
+   "rho": 0.745,
+   "n_games": 55
+  },
+  "side_side|hockey": {
+   "rho": 0.966,
+   "n_games": 200
+  },
+  "side_side|other": {
+   "rho": 0.705,
+   "n_games": 1641
+  },
+  "side_side|soccer": {
+   "rho": 0.47,
+   "n_games": 1481
+  },
+  "side_side|tennis": {
+   "rho": 0.785,
+   "n_games": 518
+  },
+  "side_teamtotal|soccer": {
+   "rho": 0.405,
+   "n_games": 1473
+  },
+  "side_total_dog|basketball": {
+   "rho": 0.07,
+   "n_games": 193
+  },
+  "side_total_dog|esports": {
+   "rho": -0.19,
+   "n_games": 976
+  },
+  "side_total_dog|hockey": {
+   "rho": 0.17,
+   "n_games": 200
+  },
+  "side_total_dog|other": {
+   "rho": -0.19,
+   "n_games": 113
+  },
+  "side_total_dog|soccer": {
+   "rho": 0.25,
+   "n_games": 1484
+  },
+  "side_total_dog|tennis": {
+   "rho": 0.205,
+   "n_games": 459
+  },
+  "side_total_fav|basketball": {
+   "rho": 0.02,
+   "n_games": 189
+  },
+  "side_total_fav|esports": {
+   "rho": -0.365,
+   "n_games": 1124
+  },
+  "side_total_fav|hockey": {
+   "rho": -0.055,
+   "n_games": 86
+  },
+  "side_total_fav|other": {
+   "rho": -0.24,
+   "n_games": 226
+  },
+  "side_total_fav|soccer": {
+   "rho": 0.245,
+   "n_games": 885
+  },
+  "side_total_fav|tennis": {
+   "rho": 0.24,
+   "n_games": 488
+  },
+  "teamtotal_teamtotal|soccer": {
+   "rho": 0.28,
+   "n_games": 1473
+  },
+  "teamtotal_total|soccer": {
+   "rho": 0.505,
+   "n_games": 1473
+  },
+  "total_total|soccer": {
+   "rho": 0.555,
+   "n_games": 1470
+  }
+ }
+}
