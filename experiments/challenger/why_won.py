@@ -41,14 +41,14 @@ def tbl(d, by, title):
 
 print(f"sold-side traded RFQs we quoted: {len(D):,}  won {len(W):,}  lost {len(Lo):,}")
 tbl(D, "won", "1. won vs lost: is the MARKET's price also too low on the trades we win?")
-tbl(W, pd.cut(W.undercut, [-1, .05, .15, .3, .6, 99]), "2. won fills by how much we undercut the executed price (winner's curse => gap grows with undercut)")
+tbl(W, pd.cut(W.undercut, [-1, .05, .15, .3, .6, 99]), "2. won fills by how much we undercut the executed price (adverse selection => gap grows with undercut)")
 tbl(W, pd.cut(W.n_prior, [-1, 0, 2, 10, 9999]), "3. won fills by earlier traded requests for the same combo (market-wide)")
 tbl(W, pd.cut(W.req_n, [0, 1, 5, 20, 99999]), "4. won fills by how many traded requests the requester made in the window")
 tbl(W, pd.cut(W.fair, [0, .05, .1, .15, .25, .5, 1]), "5. won fills by our fair")
 tbl(W, "n_legs", "6. won fills by number of legs")
 tbl(W, "same_game", "7. won fills: same-game legs?")
 tbl(W, "sport", "8. won fills by sport")
-# who wins the curse: a logistic model of 'hit' on fills, with our fair as offset-like control
+# which fills are worst: a logistic model of 'hit' on fills, with our fair as offset-like control
 import statsmodels.api as sm
 lg = lambda p: np.log(np.clip(p, 1e-4, 1 - 1e-4) / (1 - np.clip(p, 1e-4, 1 - 1e-4)))
 X = pd.DataFrame({"logit_fair": lg(W.fair), "logit_executed": lg(W.traded_price), "log_undercut": np.log1p(W.undercut.clip(lower=0)),

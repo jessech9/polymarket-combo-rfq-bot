@@ -3,7 +3,7 @@
 Finding (market-wide markouts, Dec 8-11): the frozen pricer is calibrated on average (model 20.3% vs actual 18.6%
 over all pre-game parlay trades), but the combos the bot WINS are the ones where every other maker priced well
 above our fair (median +12% to +26%), and there the others were right (bot-filled-2+ combos: model 24%, hit 59%).
-That is the winner's curse: being the cheapest quote is evidence our fair is too low.
+That is adverse selection: being the cheapest quote is evidence our fair is too low.
 
 Rule (no tunable parameter, live-implementable from the public RFQ_TRADE feed): remember the last executed price
 of each combo and direction. When quoting the same combo again, sell no cheaper than that price (buy no dearer).

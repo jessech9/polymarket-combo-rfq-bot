@@ -5,7 +5,7 @@ request with a dependence-aware model, manages inventory against $50,000 of capi
 the recorded feed without future information. It never sends a quote to Polymarket.
 
 **Result in one paragraph.** The frozen bot (v1) lost $3,041 on its pre-registered 52-hour test (638 fills) against
-+$1,587 expected. The cause is the winner's curse: the pricer matches the market on average, but where it disagrees
++$1,587 expected. The cause is adverse selection: the pricer matches the market on average, but where it disagrees
 with the market the market is right, and those are the trades the bot wins (sold parlays hit 28.5% vs 17.1% priced).
 Three fixes were frozen before a new 50-hour window was recorded; on that unseen data the best one (v2b: no repeat
 fills, no sales of parlays priced 8-25%) halved the loss but did not make money. Details, diagnosis and next steps:

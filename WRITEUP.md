@@ -13,7 +13,7 @@ fills and lost **$3,041** settled (630 of 638 settled), -6% of $50,000, against 
 on the same fills. The loss is concentrated: the 10 worst fills lost $4,173; without the 10 best and 10 worst, v1
 still loses $476.
 
-**Why: winner's curse / adverse selection, measured directly.**
+**Why: adverse selection, measured directly.**
 
 - On parlays v1 *sold*, the model priced a 17.1% hit rate; **28.5% hit**. That gap is the whole loss.
 - The model is not miscalibrated in general. On all 16,504 settled pre-game parlay trades on Polymarket (not just
@@ -42,7 +42,7 @@ worst version once everything settles: minute-old leg prices get picked off in l
 **What I would do next** (section 10): price off the market's information, not just leg midpoints (blend toward
 recent executed prices on similar combos; de-vigged sharp-book lines, which these markets already carry OpticOdds
 IDs for); a hit-rate correction by bucket once there are weeks of fills; smaller size on long shots, where the tail
-losses are; and hedging. On a venue with fewer competing makers than Polymarket, such as Totalis, the winner's curse
+losses are; and hedging. On a venue with fewer competing makers than Polymarket, such as Totalis, this selection
 is milder and widening beats refusing (section 9).
 
 ## 1. Data: what the feed looks like
@@ -372,7 +372,7 @@ were sales (the requester bought the parlay). The median win was $7 and the medi
 losses alone (-$4,173) cancelled two thirds of all the wins (+$6,387). At the priced 17% hit rate the small wins pay
 for the large losses; at the realized 28.5% they do not.
 
-**The pricer is calibrated on average and wrong exactly where we trade (winner's curse).** On every settled pre-game
+**The pricer is calibrated on average and wrong exactly where we trade (adverse selection).** On every settled pre-game
 parlay trade on Polymarket (16,504 trades, Dec 8 to Dec 11, requester buying; [reports/CALIBRATION_MARKET.md](reports/CALIBRATION_MARKET.md)):
 
 | executed price vs our fair | trades | our fair | executed price | actual |
@@ -454,10 +454,10 @@ Rejected before the new window, each for a stated reason:
 
 ## 9. What this means for a venue like Totalis
 
-The winner's curse grows with the number of makers competing for each RFQ: the best of ten noisy quotes is further
+Adverse selection grows with the number of makers competing for each RFQ: the best of ten noisy quotes is further
 from fair than the best of two. On Polymarket, with many makers, the right response in the worst band was to refuse
 (v2b). On a venue with fewer makers, the same diagnosis points to **widening** instead: the best quote is less
-extreme, so a wider price keeps most of the flow while covering the curse. The tools that transfer directly:
+extreme, so a wider price keeps most of the flow while covering the selection. The tools that transfer directly:
 measure realized vs priced hit rate by bucket (sport, legs, same-game, price band) continuously; flag combos
 requested by many accounts in a short window; and keep per-ticket max loss small on long shots, where both the noise
 and the losses are.
