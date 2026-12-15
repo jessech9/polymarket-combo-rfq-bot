@@ -256,30 +256,26 @@ latest snapshot and declines if the fair moved through our price. An RFQ that di
 \paragraph{Settlement.} A combo is lost at the first losing leg's resolution, won when the last leg resolves in its
 favour, and refunded if a leg is voided. Open positions are marked at entry fair times the change in leg prices.
 
-\paragraph{Timeline.} Every decision was dated before the data it is judged on. Fingerprints are SHA-256 hashes of the
+\paragraph{Timeline.} Each version was frozen before the data it is judged on, with a SHA-256 fingerprint of its
 code and correlation table (\code{FREEZE\_V2.md}).
 
 \begin{table}[H]
 \centering\small
-\begin{tabularx}{\textwidth}{lL}
+\begin{tabularx}{\textwidth}{llL}
 \toprule
-when (UTC) & event \\
+phase & dates (UTC) & what happened \\
 \midrule
-Dec 8 20:00 & recording starts; correlation table fitted on games that started earlier \\
-Dec 8 23:00 & parameters and code frozen; test window set to Dec 8 22:00 -- Dec 12 00:00 \\
-Dec 9 01:30 & independent code audit: seven correctness fixes, each with a regression test (below) \\
-Dec 9 04:00 & amendment, before any later result was computed: development window extended to Dec 10 00:00, test
-  window Dec 10 00:00 -- Dec 13 00:00; recorder moved to an always-on server \\
-Dec 9 & development reviews (below); one bug fix; v1 frozen at 22:40, fingerprint \code{116046433464cc28} \\
-Dec 10 -- 12 & interim looks at partial test data (\code{peek} to \code{peek6}); v1 unchanged \\
-Dec 12 & test window shortened to end Dec 12 04:00 (52\,h instead of 72\,h) to meet the deadline; decided after the
-  interim looks, so disclosed here; v1 unchanged \\
-Dec 12 03:05 -- 17:35 & v2, v2b, v2i and the v1 control registered with fingerprints for a new window,
-  Dec 12 04:00 -- Dec 14 06:00, before it was recorded \\
-Dec 14 06:30 & all versions scored once at one settlement cutoff \\
+development & Dec 8 20:00 -- Dec 10 00:00 & bot built and debugged on this data; v1 frozen Dec 9 22:40 \\
+v1 test & Dec 10 00:00 -- Dec 12 04:00 & v1 run once, unchanged \\
+fixes frozen & Dec 12 & v2, v2b, v2i frozen before the new window was recorded \\
+new window & Dec 12 04:00 -- Dec 14 06:00 & all four versions run once, v1 as the control \\
+scoring & Dec 14 06:30 & all versions scored at one settlement cutoff \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\noindent The v1 test was planned to run 72 hours; it was cut to 52 hours to meet the deadline, after partial results
+had been seen. v1 was not changed.
 
 \paragraph{Development findings.} Each question was answered on market-wide data (every executed RFQ, whoever filled
 it), not on the bot's own P\&L (\code{experiments/markouts}, \code{experiments/margin\_sweep}).
