@@ -79,4 +79,4 @@ tickets marked at our fair. Every version is also reported on the dev and v1-tes
           echo experiments/challenger/v2i_shadow.py) | xargs shasum -a 256 | shasum -a 256 | cut -c1-16   (files appended unsorted)
 - Each version replayed once with the commands above (tags v1_ctrl, v2_test, v2b_test, v2i_test), then one settlement
   check and one scoring pass for all four: experiments/challenger/score_all.py -> reports/RESULTS_ALL.md.
-- Result (settled + open at fair): v1 -$4,685, v2 -$4,476, v2b -$2,439, v2i -$5,903. See WRITEUP.md section 6.
+- Result (settled + open at fair): v1 -$4,685, v2 -$4,476, v2b -$2,439, v2i -$5,903. See WRITEUP.pdf section 6.

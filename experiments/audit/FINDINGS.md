@@ -2,7 +2,7 @@
 
 A review subagent read the code and checked each finding with a script in this folder (`a1`-`a8`, run with
 `PYTHONPATH=.` from the project root), using only the development window (2026-12-08 20:00-22:00 UTC). All ten
-findings were confirmed and fixed before any test-window result was looked at; see WRITEUP.md section 5 and the
+findings were confirmed and fixed before any test-window result was looked at; see WRITEUP.pdf section 5 and the
 regression tests in tests/test_core.py.
 
 | # | severity | where | problem | fix |

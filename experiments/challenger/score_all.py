@@ -4,7 +4,9 @@ Settled P&L per fill: sold combo (requester bought YES) = (price - payoff) x sha
 payoff 1 if every leg won. Expected = edge at fill vs our fair. Open = fills not yet settled, valued at our fair (edge).
 Trimmed = settled P&L without the 10 best and 10 worst fills. Hit rate = on combos we SOLD, mean fair vs share that hit.
 
-Usage: python3 experiments/challenger/score_all.py   (run python3 -m rfqbot.settle first)
+Usage: python3 experiments/challenger/score_all.py [SETTLE_TABLE]
+  default: data/norm/settle/latest.parquet (run python3 -m rfqbot.settle first). The write-up's numbers use the
+  table saved at the 2026-12-14 06:30 UTC cutoff: data/norm/settle/cutoff_20261214-0630.parquet
 """
 import sys, pathlib, time
 import numpy as np, pandas as pd
@@ -26,7 +28,8 @@ TAGS = {  # version: tag per window
 }
 
 state = MarketState(pd.read_parquet(NORM / "markets" / "latest.parquet"))
-st = pd.read_parquet(NORM / "settle" / "latest.parquet")
+SETTLE = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else NORM / "settle" / "latest.parquet"
+st = pd.read_parquet(SETTLE)
 S = {r.market: (r.y0, None if pd.isna(r.resolved_ms) else int(r.resolved_ms)) for r in st.itertuples()}
 H = hours("trades")
 
@@ -57,7 +60,7 @@ for w, (a, b, clean) in WINDOWS.items():
         rows.append(dict(window=w, version=v, **score(tags[w], a, b)))
 R = pd.DataFrame(rows)
 fmt = lambda x: f"{x:,.0f}"
-lines = [f"# All versions, all windows (settlement cutoff {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())})", ""]
+lines = [f"# All versions, all windows (settlement table {SETTLE.name}, scored {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())})", ""]
 for w, (a, b, clean) in WINDOWS.items():
     lines += [f"## {w}: {a} to {b} UTC. Clean for: {clean}", "",
               "| version | fills | settled | settled P&L | expected | open (at fair) | total | without 10 best/worst | sold: priced hit | sold: actual hit |",

@@ -9,7 +9,7 @@ python3 -m rfqbot.settle
 # the correlation table is frozen (data/corr_table.json, fitted on data/hist/pregame_frozen.csv); refit only on request
 if [ -n "${REFIT:-}" ] || [ ! -f data/corr_table.json ]; then python3 -m rfqbot.fitcorr; fi
 SAMPLE="${SAMPLE:-0.005}"
-# frozen test window (see WRITEUP.md section 5); override with START=... END=... for the development window
+# frozen test window (see WRITEUP.pdf section 5); override with START=... END=... for the development window
 START="${START:-20261210-00}"
 END="${END:-20261213-00}"
 W="--start $START --end $END"

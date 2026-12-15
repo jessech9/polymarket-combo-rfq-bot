@@ -1,4 +1,4 @@
-# All versions, all windows (settlement cutoff 2026-12-14 06:30 UTC)
+# All versions, all windows (settlement table cutoff_20261214-0630.parquet, scored 2026-12-15 22:47 UTC)
 
 ## dev: 20261208-20 to 20261210-00 UTC. Clean for: none (all versions built on it)
 

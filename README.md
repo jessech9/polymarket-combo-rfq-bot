@@ -9,16 +9,16 @@ the recorded feed without future information. It never sends a quote to Polymark
 with the market the market is right, and those are the trades the bot wins (sold parlays hit 28.5% vs 17.1% priced).
 Three fixes were frozen before a new 50-hour window was recorded; on that unseen data the best one (v2b: no repeat
 fills, no sales of parlays priced 8-25%) halved the loss but did not make money. Details, diagnosis and next steps:
-**[WRITEUP.md](WRITEUP.md)** (also as [WRITEUP.pdf](WRITEUP.pdf)).
+**[WRITEUP.pdf](WRITEUP.pdf)** (LaTeX source: [WRITEUP.tex](WRITEUP.tex)).
 
-| version, new window (unseen by all) | settled + open |
+| version, new window (unseen by all) | settled + open at fair |
 |---|---|
 | v1 (control) | -$4,685 |
 | v2: no repeat fills | -$4,476 |
 | **v2b: v2 + no sales at 8-25%** | **-$2,439** |
 | v2i: v2 + in-play games | -$5,903 |
 
-Key files: [WRITEUP.md](WRITEUP.md) (methods, results, diagnosis), [FREEZE_V2.md](FREEZE_V2.md) (pre-registration
+Key files: [WRITEUP.pdf](WRITEUP.pdf) (methods, results, diagnosis), [FREEZE_V2.md](FREEZE_V2.md) (pre-registration
 timeline and code fingerprints), [reports/RESULTS_ALL.md](reports/RESULTS_ALL.md) (every version on every window),
 [reports/CALIBRATION_MARKET.md](reports/CALIBRATION_MARKET.md) (our fair vs the market on 16,504 trades),
 [reports/REPORT_RESULTS.md](reports/REPORT_RESULTS.md) (v1 funnel, exposure, charts).
@@ -42,7 +42,8 @@ timeline and code fingerprints), [reports/RESULTS_ALL.md](reports/RESULTS_ALL.md
 | `rfqbot/paper.py` | the same bot on the live feed (paper fills, settlements, persistent book) |
 | `tests/test_core.py` | unit tests for the copula math, structural pricing, risk limits, and settlement P&L |
 | `rfqbot/remote.py` | the recorder as run on an always-on server for the test windows |
-| `experiments/challenger/` | v2 (`norepeat.py`), v2b (`v2b_shadow.py`), v2i (`v2i_shadow.py`), rejected candidates, and the scoring and market-calibration scripts |
+| `experiments/challenger/` | v2 (`norepeat.py`), v2b (`v2b_shadow.py`), v2i (`v2i_shadow.py`), rejected candidates, scoring (`score_all.py`), market calibration, and the diagnosis of won trades (`quoted_vs_hit.py`, `why_won.py`) |
+| `reports/` | generated results tables, correlation fit, figures (`reports/figures/selection.py` makes the write-up's figure) |
 | `experiments/markouts/`, `margin_sweep/`, `copula_family/`, `situational_rho/`, `audit/` | development analyses referenced in the write-up |
 
 ## Running
@@ -70,7 +71,10 @@ python3 experiments/challenger/norepeat.py   --start 20261212-04 --end 20261214-
 python3 experiments/challenger/v2b_shadow.py --start 20261212-04 --end 20261214-06 --tag v2b_test
 python3 experiments/challenger/v2i_shadow.py --start 20261212-04 --end 20261214-06 --tag v2i_test
 python3 -m rfqbot.backtest --sample 0.005 --start 20261212-04 --end 20261214-06 --tag v1_ctrl
-python3 -m rfqbot.settle && python3 experiments/challenger/score_all.py
+python3 experiments/challenger/score_all.py data/norm/settle/cutoff_20261214-0630.parquet   # the write-up's cutoff
+
+# write-up (LaTeX, compiled with tectonic)
+tectonic WRITEUP.tex
 
 # live paper trading
 python3 -m rfqbot.paper

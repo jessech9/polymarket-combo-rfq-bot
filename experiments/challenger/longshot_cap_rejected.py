@@ -11,7 +11,7 @@ Rule 2 (longshot size cap): when we SELL a combo, the per-combo max-loss limit s
     number chosen by that argument, not fitted.
 Everything else is v1 unchanged (rfqbot/*.py are not edited; these rules are patched on top).
 
-Usage: python3 experiments/challenger/v2.py --start YYYYMMDD-HH --end YYYYMMDD-HH --tag v2_xxx
+Usage: python3 experiments/challenger/longshot_cap_rejected.py --start YYYYMMDD-HH --end YYYYMMDD-HH --tag v2_xxx
 """
 import argparse, sys, pathlib, importlib.util
 HERE = pathlib.Path(__file__).resolve()

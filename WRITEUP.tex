@@ -1,0 +1,541 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!50!black]{hyperref}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{Paper-Trading Polymarket Combo RFQs:\\ a Pre-Registered Test of a Copula Market Maker}
+\author{Jesse Chen}
+\date{December 2026}
+
+\setlength{\emergencystretch}{3em}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+I built a paper-trading market maker for Polymarket combo (parlay) RFQs: a recorder for the live RFQ feed
+(66 million requests over the test window), a pricer that joins leg midpoints with a Gaussian copula whose same-game
+correlations are fitted on 35 days of resolved games, a risk manager with per-combo, per-game, per-market and
+portfolio limits, and a replay engine with no lookahead. The bot was frozen before its test. Over 52 hours it made
+638 fills and lost \$3,041 against \$1,587 of expected edge. The loss is adverse selection: across everything the
+bot quoted, its prices were accurate, but on the trades it won (where it was the cheapest maker) the parlays it sold
+hit 28.5\% of the time against 17.1\% priced. Three fixes were frozen with code fingerprints and tested, with the
+original as a control, on a new 50-hour window none of them had seen. The best (refuse repeat combos and do not sell
+parlays priced 8--25\%) cut the loss by about half; no version made money.
+\end{abstract}
+
+\section*{Summary}
+
+\begin{itemize}
+\item \textbf{Result.} On its pre-registered test (Dec 10 00:00 to Dec 12 04:00 UTC), v1 made 638 fills and lost
+  \textbf{\$3,041} settled (630 of 638 settled; $-6\%$ of \$50,000), against \textbf{+\$1,587} of edge the model
+  expected on the same fills. The loss is concentrated: the 10 worst fills lost \$4,173; without the 10 best and 10
+  worst fills, v1 still loses \$476.
+\item \textbf{Why.} The model is calibrated on everything it quotes and on the trades other makers won. It is too
+  cheap only on the trades it won: sold parlays priced at 17.1\% hit 28.5\%. On all 16,504 settled pre-game parlay
+  trades on Polymarket, where our fair and the executed price disagree, the executed price is right. The gap on won
+  trades grows with how far we undercut the market, is largest on combos that had already traded, and is as large on
+  cross-game parlays (no correlation involved) as on same-game ones, so the leg prices are the weak input.
+\item \textbf{Fixes, tested out of sample.} Results on the new window, which none of the versions had seen
+  (settled P\&L plus open fills at our fair):
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llrrr}
+\toprule
+version & rule added to v1 & fills & P\&L & loss vs v1 \\
+\midrule
+v1 & (control) & 911 & $-\$4{,}685$ & \\
+v2 & refuse a combo we have already filled & 625 & $-\$4{,}476$ & $-4\%$ \\
+\textbf{v2b} & v2 + never sell combos priced 8--25\% & 538 & $\mathbf{-\$2{,}439}$ & $\mathbf{-48\%}$ \\
+v2i & v2 + quote games already in play & 1,526 & $-\$5{,}903$ & $+26\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Next.} Price off the market's information rather than leg midpoints alone (recent executed prices on
+  similar combos; de-vigged sharp-book lines, for which these markets already carry OpticOdds IDs); refuse any combo
+  that has already traded on the venue; smaller size on long shots; hedging. On a venue with fewer competing makers,
+  such as Totalis, the selection is milder and widening should work better than refusing (Section~\ref{sec:totalis}).
+\end{itemize}
+
+\section{Data: what the feed looks like}
+
+The quoter gateway (\code{wss://combos-rfq-gateway-quoter.polymarket.com/ws/rfq}) broadcasts every
+\code{RFQ\_REQUEST} and every executed \code{RFQ\_TRADE} to any connection, authenticated or not, plus an
+undocumented \code{RFQ\_UNMET\_DEMAND\_SUMMARY} every 30\,s (RFQs that got no fill, with reason \code{NO\_QUOTES} or
+\code{SIZE\_TOO\_LARGE}). A real dataset could therefore be collected instead of a synthetic one. Facts from the first
+hours that shaped the design:
+
+\begin{itemize}
+\item \textbf{Volume.} About 400 RFQ messages a second ($\sim$35 million a day). Most are re-sends: while a user has
+  a slip open, the app re-requests the same combo about once a second, each time with a new \code{rfq\_id}.
+\item \textbf{Executions are rare.} About 20 RFQs trade per minute ($\sim$0.1\% of messages). Request-to-trade lag is
+  8--16\,s, consistent with the 10\,s acceptance window.
+\item \textbf{Shape.} 75\% BUY (sized in notional), 25\% SELL (sized in shares); only the YES side is requested.
+  Two-leg combos are two thirds of RFQs, with a long tail to 15+ legs. 99.9\% of combo-enabled markets are sports;
+  about 7\% of RFQs have two or more legs from the same game.
+\item \textbf{Position IDs are not always CLOB token IDs.} Each leg is mapped through Gamma (\code{/markets/keyset})
+  to its market and CLOB token before it can be priced.
+\end{itemize}
+
+\section{Recorder and storage}
+\textit{Code: \code{listener.py}, \code{marketdata.py}, \code{store.py}, \code{settle.py}, \code{remote.py}.}
+
+\begin{itemize}
+\item \textbf{Raw first.} Every frame is written untouched, with the local receive time and a connection id, to
+  hourly gzip JSONL files (one file per process start, so a killed writer cannot corrupt later data). Everything
+  downstream is rebuilt from raw.
+\item \textbf{Reconnects.} Exponential backoff with jitter (1--60\,s), a watchdog that drops a connection silent for
+  120\,s, and a connection log so the replay knows the blind periods. Trades are deduplicated by \code{rfq\_id}.
+\item \textbf{Point-in-time leg prices.} A second process maps each new leg to its market, prices it immediately on
+  the CLOB (\code{/midpoints}, \code{/spreads}), then snapshots every market requested in the last hour once a minute
+  ($\sim$12,000 markets). Each RFQ is priced from the last snapshot strictly before it.
+\item \textbf{Normalized tables} (hourly parquet): requests with draft sessions and revisions, trades, unmet demand,
+  price snapshots, markets with parsed features, connections, settlements.
+\item \textbf{Lifecycle.} Draft revisions (same requester, combo and direction, no gap over 60\,s); our quote
+  revisions (every re-send is re-priced); cancellations (last look); expirations (window closes with no trade);
+  executions (\code{RFQ\_TRADE}); settlements (Gamma \code{closedTime}, \code{outcomePrices}), applied at the
+  resolution time.
+\end{itemize}
+
+\section{Pricing and correlation}
+\textit{Code: \code{legs.py}, \code{corr.py}, \code{pricing.py}, \code{corrdata.py}, \code{fitcorr.py}.}
+
+\paragraph{Leg fair value.} The CLOB midpoint from the latest snapshot before the RFQ ($1-$mid for a NO leg). A leg
+is rejected if the snapshot is older than 3 minutes, the book is one-sided, or the spread is wider than 10 cents.
+
+\paragraph{Dependence model.} A Gaussian copula: leg $i$ hits when $Z_i \le \Phi^{-1}(p_i)$, with
+$Z \sim N(0, R)$. The marginals are exactly the market prices; $R$ carries the dependence and is filled pair by pair:
+\begin{enumerate}
+\item \textbf{Different games: independent.} Tested, not assumed: the same fit on pairs from different games of the
+  same league and day gives $\rho = 0.00$ (90\% interval $[-0.03, 0.03]$, 11,668 pairs).
+\item \textbf{Exact relations within a game,} handled before the copula: duplicate legs; both sides of one market
+  (impossible); mutually exclusive outcomes in a neg-risk group; soccer exact score against any leg the score decides;
+  nested lines of the same quantity (comonotone).
+\item \textbf{Statistical relations within a game:} one $\rho$ per pair class, applied with the sign implied by the
+  legs' direction (team side, over/under). For example, ``team A wins'' with ``Over 2.5'' is class
+  \code{side\_total\_fav} or \code{side\_total\_dog} by whether A is the favourite, with the sign flipped for Under.
+\item \textbf{Pairs that cannot be oriented} (a player prop with a moneyline; the player's team is not in the
+  metadata): $\rho = 0$, with a $\pm 0.15$ uncertainty band charged in the quote.
+\end{enumerate}
+
+\paragraph{Estimation.} For every market in 4,771 resolved games over 35 days (NBA, NHL, NFL, soccer, esports,
+tennis): the last CLOB price between 6 hours and 2 minutes before the start, and the outcome. Each same-game pair is
+classified exactly as the live pricer does. For pair class $c$ with orientation $s \in \{\pm 1\}$, the copula gives
+the four outcome cells
+\[
+P_{11} = \Phi_2\!\big(\Phi^{-1}(p_1), \Phi^{-1}(p_2); s\rho\big),\quad
+P_{10} = p_1 - P_{11},\quad P_{01} = p_2 - P_{11},\quad P_{00} = 1 - p_1 - p_2 + P_{11},
+\]
+and $\hat\rho_c$ maximizes the likelihood of the observed cells. Standard errors come from a cluster bootstrap over
+games (200 draws). Because the pre-game prices are the marginals, $\rho$ measures only dependence the prices do not
+already contain. All games started before the recording began.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular}{llrrrr}
+\toprule
+pair class & example & $\hat\rho$ & 90\% interval & pairs & games \\
+\midrule
+side $\times$ side & A wins \& A $-1.5$ & $+0.69$ & $[+0.65, +0.73]$ & 59,974 & 4,491 \\
+total $\times$ total & Over 2.5 \& 1st-half Over 1.5 & $+0.51$ & $[+0.44, +0.57]$ & 21,976 & 396 \\
+team total $\times$ total & A over 1.5 \& Over 2.5 & $+0.48$ & $[+0.44, +0.53]$ & 77,481 & 397 \\
+side $\times$ team total & A wins \& A over 1.5 & $+0.41$ & $[+0.37, +0.44]$ & 58,167 & 397 \\
+team total $\times$ team total & A over 1.5 \& B over 0.5 & $+0.34$ & $[+0.27, +0.39]$ & 27,581 & 397 \\
+side $\times$ total, underdog & underdog wins \& Over & $+0.08$ & $[+0.04, +0.13]$ & 151,791 & 2,425 \\
+side $\times$ total, favourite & favourite wins \& Over & $+0.00$ & $[-0.08, +0.09]$ & 40,690 & 2,394 \\
+draw $\times$ total & draw \& Over 2.5 & $-0.13$ & $[-0.24, -0.01]$ & 5,324 & 397 \\
+prop $\times$ prop (same player) & & $+0.12$ & $[-0.08, +0.34]$ & 321 & 18 \\
+prop $\times$ total & & $+0.04$ & $[-0.09, +0.20]$ & 4,056 & 20 \\
+prop $\times$ prop & & $-0.04$ & $[-0.09, +0.03]$ & 2,327 & 24 \\
+\midrule
+different games (control) & & $+0.00$ & $[-0.03, +0.03]$ & 11,668 & 7,701 \\
+\bottomrule
+\end{tabular}
+\caption{Fitted same-game correlations (\code{data/corr\_table.json}, \code{reports/corr\_fit.md}).}
+\end{table}
+
+\paragraph{Combo fair.} The product over games of each game's block probability: exact relations, then the copula
+(closed form for two legs via Owen's $T$, Genz's algorithm for three or more). The same calculation at the ends of
+the $\rho$ intervals gives a model-uncertainty range.
+
+\paragraph{Quote.} Fair plus (requester buys) or minus (requester sells) itemized adjustments, each logged with a
+reason. With combo fair $F$ and leg prices $p_i$:
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lLL}
+\toprule
+adjustment & rule & reason \\
+\midrule
+base edge & 3\% of $F$, at least 0.2 cents & compensation for providing liquidity \\
+leg spreads & 50\% of each leg's half-spread $\times\ \partial F/\partial p_i = F/p_i$ & cost of hedging the legs on the CLOB \\
+correlation & 50\% of the fair range from the $\rho$ intervals & paid for what we cannot estimate \\
+leg count & 0.5\% of $F$ per leg beyond two & more legs, more ways to be picked off \\
+size & 1\% of $F$ per \$1,000 of max loss & larger tickets carry more information \\
+stale data & 0.2\% of $F$ per minute of leg-price age & old prices are less reliable \\
+inventory & widen / skew from the risk manager (Section~\ref{sec:risk}) & inventory control \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+All parameters were set before any backtest P\&L was looked at. The only data used was the distribution of executed
+prices relative to the leg-implied fair (median 1.6\% above it for 2 legs, 7\% for 3--5, 14\% for 6--8), to keep
+quotes in a competitive range.
+
+\paragraph{Alternative models, on held-out history.} The pooled Gaussian copula was compared with alternatives by
+held-out log-likelihood of pair outcomes (time-blocked cross-validation; \code{reports/corr\_validation.md},
+\code{experiments/copula\_family}, \code{experiments/situational\_rho}). None was adopted:
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lrL}
+\toprule
+alternative & vs pooled ($\times 10^{-3}$ nats/pair) & finding \\
+\midrule
+independence & $-13$ to $-19$ & same-game dependence clearly matters \\
+$\rho$ per sport & $-1.1$ to $+0.7$ & sign unstable across folds \\
+$\rho$ from pre-game features & $+0.1\ [-1.1, +1.1]$ & features carry little signal \\
+per-team $\rho$, shrunk (empirical Bayes) & $+0.3\ [-0.3, +0.9]$ & median team has one game in the history \\
+Student-$t$ copula & $+0.03\ [-0.09, +0.17]$ & no symmetric tail dependence \\
+Frank / survival Clayton & $-0.8$ / $-1.8$ & worse \\
+soccer goals model (Poisson) & $-73\ [-85, -60]$ & misses common game tempo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Inventory and risk}\label{sec:risk}
+\textit{Code: \code{risk.py}.} Capital \$50,000. Tracked continuously:
+\begin{itemize}
+\item \textbf{Executed exposure.} Each fill is a position (short YES when the requester buys). Max loss is the
+  collateral locked: $(1-\text{price}) \times$ shares short, price $\times$ shares long.
+\item \textbf{Pending exposure.} Every live quote until its window closes, per game and in total, counted at the
+  observed acceptance rate times a burst factor of 20 per game (acceptances cluster when news hits a game).
+\item \textbf{By market:} dollar delta for a $+1.00$ move in the leg's probability ($\partial F/\partial p_i$ per
+  combo share). \textbf{By game:} gross max loss of every position with a leg in the game, the unit of correlated
+  risk. \textbf{Portfolio:} collateral, equity (cash + mark to market), drawdown, and a Monte Carlo loss distribution
+  under the pricing copula against an all-independent version; the gap is the correlated exposure.
+\end{itemize}
+Limits, as fractions of equity: collateral 60\%, one game 4\%, one market 3\% per 1.00 of probability, one combo
+1\% ($\sim$\$500), expected pending per game 2\%. Quotes respond by \textbf{rejecting} (a limit already full and the
+trade adds to it, or drawdown past 20\%), \textbf{reducing} size to the largest that keeps every limit,
+\textbf{widening} the edge by a factor $1 + 1.5u^2$ ($u$ = highest post-trade utilization, plus a linear widening
+from 10\% to 20\% drawdown), and \textbf{skewing} by up to 5\% of fair against existing exposure on the same markets.
+Trades that reduce exposure on every market they touch may use twice the gross game and combo limits.
+
+\section{Backtest design and pre-registration}
+\textit{Code: \code{backtest.py}, \code{report.py}.}
+
+\paragraph{No future information.} Events are processed in time order: price snapshots, RFQs, trade broadcasts,
+settlements at their resolution time, an hourly mark. Each decision sees only snapshots with an earlier timestamp.
+The correlation table is fitted on games that finished before the feed was recorded.
+
+\paragraph{Fill model.} If an RFQ traded and our quote was at least as good for the requester as the executed price,
+the requester is assumed to take ours (at our price, up to our size). Last look first re-prices the combo with the
+latest snapshot and declines if the fair moved through our price. An RFQ that did not trade does not fill.
+
+\paragraph{Sampling.} Every RFQ that traded is replayed. Of the rest, a fixed sample chosen by a hash of
+\code{rfq\_id} (0.5\%, independent of outcomes) measures quote and reject rates, weighted back up.
+
+\paragraph{Settlement.} A combo is lost at the first losing leg's resolution, won when the last leg resolves in its
+favour, and refunded if a leg is voided. Open positions are marked at entry fair times the change in leg prices.
+
+\paragraph{Timeline.} Every decision was dated before the data it is judged on. Fingerprints are SHA-256 hashes of the
+code and correlation table (\code{FREEZE\_V2.md}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lL}
+\toprule
+when (UTC) & event \\
+\midrule
+Dec 8 20:00 & recording starts; correlation table fitted on games that started earlier \\
+Dec 8 23:00 & parameters and code frozen; test window set to Dec 8 22:00 -- Dec 12 00:00 \\
+Dec 9 01:30 & independent code audit: seven correctness fixes, each with a regression test (below) \\
+Dec 9 04:00 & amendment, before any later result was computed: development window extended to Dec 10 00:00, test
+  window Dec 10 00:00 -- Dec 13 00:00; recorder moved to an always-on server \\
+Dec 9 & development reviews (below); one bug fix; v1 frozen at 22:40, fingerprint \code{116046433464cc28} \\
+Dec 10 -- 12 & interim looks at partial test data (\code{peek} to \code{peek6}); v1 unchanged \\
+Dec 12 & test window shortened to end Dec 12 04:00 (52\,h instead of 72\,h) to meet the deadline; decided after the
+  interim looks, so disclosed here; v1 unchanged \\
+Dec 12 03:05 -- 17:35 & v2, v2b, v2i and the v1 control registered with fingerprints for a new window,
+  Dec 12 04:00 -- Dec 14 06:00, before it was recorded \\
+Dec 14 06:30 & all versions scored once at one settlement cutoff \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Development findings.} Each question was answered on market-wide data (every executed RFQ, whoever filled
+it), not on the bot's own P\&L (\code{experiments/markouts}, \code{experiments/margin\_sweep}).
+\begin{itemize}
+\item \textbf{In play.} In the first replayed hour, 80 of 83 fills were on games in progress: +\$164 of edge at fill,
+  $-\$424$ an hour later. Leg prices up to a minute old cannot keep up with live games. \emph{Rule added: legs whose
+  game has started are not quoted.}
+\item \textbf{Informed requesters?} An empirical Bayes model of each requester's 30-minute markout puts the
+  between-requester variance at zero on 13,673 executed RFQs. \emph{No requester-based pricing.}
+\item \textbf{Biased leg prices?} On 1,062 liquid pre-game markets, favourites win at their price (+0.1 points, 90\%
+  interval $-1.2$ to $+3.0$). \emph{No leg recalibration.}
+\item \textbf{Margin.} A flat margin of $r \times$ fair would have won the trades whose winner charged at least $r$;
+  30-minute P\&L is negative below about 3\%. \emph{Base edge stays 3\%.}
+\item \textbf{Esports} was the worst sport on the development window (20 settled fills, $-\$410$), but its pre-game
+  mids are calibrated and all 20 fills were cross-game. Picking the worst of seven sports after the fact is not
+  evidence of a pricing error. \emph{No esports rule.}
+\item \textbf{Bug fix.} The inventory widening counted the incoming ticket against its own per-combo limit, so any
+  size-capped request was quoted at 2.5$\times$ edge on an empty book. Fixed, with a regression test.
+\end{itemize}
+
+\paragraph{Audit fixes} (correctness, not parameters; each tested in \code{tests/test\_core.py}):
+settled positions were double-counted in equity until the next mark;
+realized P\&L used ``fills settled so far'', which over-represents the bot's wins (now a cohort chosen by schedule);
+``risk-reducing'' trades skipped every limit except collateral (now every limit applies, gross game and combo limits
+at $2\times$, and every quote needs positive edge);
+replayed traded RFQs leaked into pending exposure and the acceptance rate (now only the random sample counts);
+requester-buy fills were sized from requested rather than executed notional;
+the end-of-book loss simulation let mutually exclusive outcomes happen together;
+and minor fixes to empty books, size labels, last-look timing and repeated legs.
+
+\section{Results}
+All numbers are from one settlement check (2026-12-14 06:30 UTC). Settled P\&L counts fills whose combo has
+resolved; open fills are valued at our fair. Full tables: \code{reports/RESULTS\_ALL.md},
+\code{reports/REPORT\_RESULTS.md}.
+
+\subsection{v1 on its pre-registered test window (Dec 10 00:00 -- Dec 12 04:00 UTC)}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lL}
+\toprule
+measure & v1 \\
+\midrule
+RFQs received & 66,068,038 (mostly re-sends from open slips) \\
+quoted / rejected & 44.7\% / 55.3\% (rejects: 71\% in play, 26\% wide leg spread) \\
+RFQs that traded, that we quoted & 11,347 of 22,905 \\
+\textbf{fills} (best price, passed last look) & \textbf{638} (5.6\% of traded RFQs quoted) \\
+notional filled & \$10,857 \\
+expected P\&L at fill (edge vs our fair) & +\$1,615 (all fills) \\
+\textbf{settled P\&L} & $\mathbf{-\$3{,}041}$ on 630 of 638 (expected +\$1,587) \\
+10 worst fills / P\&L without 10 best, 10 worst & $-\$4{,}173$ / $-\$476$ \\
+max downswing (realized + marked) & \$2,661 \\
+peak collateral / largest game & \$24,735 / \$2,019 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent Pre-registered variants on the same window:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+variant & fills & settled P\&L & expected \\
+\midrule
+correlation $\times 0$ (independent legs) & 698 & $-\$4{,}241$ & +\$1,775 \\
+correlation $\times 0.5$ & 700 & $-\$3{,}090$ & +\$1,770 \\
+\textbf{correlation $\times 1$ (v1)} & 638 & $\mathbf{-\$3{,}041}$ & +\$1,587 \\
+correlation $\times 1.5$ & 461 & $-\$2{,}431$ & +\$1,334 \\
+risk controls off & 1,407 & $-\$3{,}005$ & +\$6,730 \\
+in-play games quoted & 1,483 & $-\$3{,}463$ & +\$5,771 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every variant loses, so the loss is not a correlation-tuning problem; turning risk limits off or quoting live games
+makes it larger once settled. (Mid-test, ``risk controls off'' showed +\$5,075 and ``in play'' +\$4,101; both
+reversed as large tickets settled.)
+
+\subsection{All versions on all windows}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+version & dev (Dec 8--10) & v1 test (Dec 10--12) & \textbf{new (Dec 12--14)} & all three \\
+\midrule
+clean for & none & v1 only & \textbf{all four} & \\
+\midrule
+v1 & $-\$499$ & $\mathbf{-\$3{,}013}$ & $\mathbf{-\$4{,}685}$ & $-\$8{,}197$ \\
+v2 (no repeats) & $-\$13$ & $-\$1{,}584$ & $-\$4{,}476$ & $-\$6{,}073$ \\
+v2b (+ no sales at 8--25\%) & $-\$1{,}029$ & $-\$782$ & $\mathbf{-\$2{,}439}$ & $\mathbf{-\$4{,}250}$ \\
+v2i (+ in play) & $-\$3{,}359$ & $-\$1{,}990$ & $-\$5{,}903$ & $-\$11{,}252$ \\
+\midrule
+\multicolumn{5}{l}{\textit{sold parlays: priced vs actual hit rate}} \\
+v1 & 14.3 vs 24.1\% & 17.1 vs 28.5\% & 18.7 vs 22.7\% & \\
+v2 & 13.5 vs 20.5\% & 16.8 vs 24.8\% & 18.1 vs 23.0\% & \\
+v2b & 14.0 vs 16.1\% & 17.8 vs 20.5\% & 20.2 vs 24.3\% & \\
+v2i & 17.8 vs 24.1\% & 20.8 vs 28.5\% & 21.7 vs 30.6\% & \\
+\bottomrule
+\end{tabular}
+\caption{Settled P\&L plus open fills at our fair. ``Clean'' means the version was registered before that window
+was seen.}
+\end{table}
+
+\begin{itemize}
+\item \textbf{v2b is the best version on the clean window} (loss $-48\%$ vs v1; $-\$662$ vs $-\$1{,}707$ without the
+  10 best and worst fills) and had the smallest pricing gap on the windows it was built on.
+\item \textbf{v2 barely helps out of sample} ($-4\%$); its in-sample improvement did not hold.
+\item \textbf{v2i is clearly worse.} In play is where the volume is, but minute-old leg prices get picked off.
+\item \textbf{None makes money.} A handful of tickets move each result by $\sim$\$500, so only the large differences
+  (v2b and v2i against v1) are evidence.
+\end{itemize}
+
+\section{Diagnosis: why the bot loses}
+
+\paragraph{It sells long shots.} 481 of v1's 630 settled test fills were sales (the requester bought the parlay). The
+median win was \$7 and the median loss \$11; the 10 largest losses ($-\$4{,}173$) cancelled two thirds of all wins
+(+\$6,387). At the priced 17\% hit rate the small wins pay for the large losses; at the realized 28.5\% they do not.
+
+\paragraph{The model is accurate on what it quotes and wrong on what it wins.} Figure~\ref{fig:selection} splits v1's
+sell-side quotes by what happened to them (\code{experiments/challenger/quoted\_vs\_hit.py}; the ``everything we
+quoted'' group uses the random 0.5\% sample, with 97,957 and 59,786 resolved quotes). On everything it quoted, and on
+the trades another maker won, the model's fair was accurate or slightly high. Only on the trades it won was it too
+low. Same model, same quotes: the difference is that the bot was the cheapest.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{reports/figures/selection.pdf}
+\caption{v1's priced (fair) vs actual hit rate on sold parlays, by outcome of the quote. Fills: 481 (test window)
+and 476 (new window).}
+\label{fig:selection}
+\end{figure}
+
+\paragraph{Where the model and the market disagree, the market is right.} On every settled pre-game parlay trade on
+Polymarket (16,504 trades, Dec 8--11, requester buying; \code{reports/CALIBRATION\_MARKET.md}):
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+executed price vs our fair & trades & our fair & executed price & actual \\
+\midrule
+more than 10\% below & 446 & 22.4\% & 17.7\% & 18.8\% \\
+0--10\% below & 2,807 & 32.2\% & 31.7\% & 25.2\% \\
+0--10\% above & 10,580 & 23.5\% & 23.9\% & 20.4\% \\
+10--25\% above & 1,427 & 11.3\% & 13.0\% & 13.2\% \\
+25--50\% above & 705 & 5.5\% & 7.4\% & 8.4\% \\
+more than 50\% above & 539 & 2.9\% & 5.9\% & 5.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+When the winning maker charged well above our fair, the parlay hit at about \emph{their} price. Those are the trades
+the bot wins. Overall the two prices are equally accurate (Brier 0.1297 vs 0.1293), but in a logistic regression of
+the outcome on both, the executed price carries the information (coefficient $1.27 \pm 0.27$) and ours none
+($-0.32 \pm 0.26$). Every maker's estimate has noise, and the auction selects the trades where ours was too low.
+
+\paragraph{Where the gap on won trades comes from} (957 v1 sold fills over both test windows,
+\code{experiments/challenger/why\_won.py}):
+\begin{itemize}
+\item \textbf{Undercutting.} On won fills, the executed price (22.8\%) was close to the outcome (25.6\%); our fair
+  (17.9\%) was not. The gap grows with how far we undercut: $+5.9$ points when within 5\% of the executed price,
+  $+12$ to $+14$ points when 30\% or more below it.
+\item \textbf{Repeated combos.} On combos trading for the first time, the executed price was right (21.7\% vs 22.3\%
+  actual). Combos that had already traded on Polymarket hit 48--50\%, against about 30\% at the executed price, so
+  the winning maker lost on them too (logit coefficient $+0.82$, about 2.3 standard errors). Combos the bot itself
+  filled twice or more hit 59\% against 24\% priced: the same parlay from many accounts (113 requesters over 207
+  fills) within minutes, with no move in the leg prices afterwards, i.e.\ a tip being copied.
+\item \textbf{The leg prices, not the correlation.} Cross-game parlays, where the price is just the product of the
+  legs, are as underpriced ($+9.4$ points) as same-game ones ($+6.7$). Multi-sport parlays ($+22$ points, 123 fills),
+  2-leg parlays ($+14.7$, 419 fills) and fairs between 5\% and 25\% are worst; long parlays and fairs under 5\% are
+  fine. Polymarket leg midpoints are less informed than what the winning makers use. The computation is not the
+  issue: the copula probability is already exact, so Monte Carlo would return the same number.
+\end{itemize}
+
+\paragraph{In play, the inputs are stale.} Leg prices are snapshots up to a minute old; a goal moves a live price
+20--40\% in seconds, so the requesters who accept are the ones who saw it.
+
+\paragraph{Sizing.} The per-combo cap is 1\% of equity ($\sim$\$500), but trades that reduce exposure on every leg
+may use twice that; v1's worst new-window ticket was one of those and lost \$945. A flat max loss also lets the
+noisiest prices (long shots) carry the largest tickets relative to their premium.
+
+\section{What I changed and what I rejected}
+All changes are patches on top of the frozen v1 (\code{rfqbot/} unchanged), in
+\code{experiments/challenger/}, each frozen with a fingerprint before the window it is judged on (\code{FREEZE\_V2.md}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{llLl}
+\toprule
+version & rule & evidence before freeze & registered \\
+\midrule
+v2 & refuse a combo we already filled & repeat fills: 59\% hit vs 24\% priced & Dec 12 03:05 \\
+v2b & v2 + no sales with fair in $[8\%, 25\%)$ & market-wide, sellers lost money in every 8--25\% sub-band, both
+  windows, at margins of 3\% and 6\% & Dec 12 03:34 \\
+v2i & v2 + quote games in play & in-play variant +\$6,048 vs +\$3,801 expected mid-test & Dec 12 15:27 \\
+v1 & control, unchanged & & Dec 12 17:35 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent Rejected before the new window:
+\begin{itemize}
+\item \textbf{More margin on long shots.} Market-wide, raising the margin in the 8--25\% band made the seller's P\&L
+  worse: the trades a higher price still wins are the more informed ones.
+\item \textbf{Size cap on long shots} (max loss scaled by fair/25\%): development $-\$408$ vs $+\$503$ for v2.
+\item \textbf{Never undercut the last executed price on the same combo:} no better than v2 once tickets settled.
+\item \textbf{A learned hit-rate correction} (logistic model on price band, sport, legs, same-game): its sport
+  coefficients flipped sign between windows; two days is too little data.
+\end{itemize}
+
+\section{What this means for a venue like Totalis}\label{sec:totalis}
+Adverse selection grows with the number of makers competing for each RFQ: the best of ten noisy quotes is further
+from fair than the best of two. On Polymarket, with many makers, the right response in the worst band was to refuse
+(v2b). On a venue with fewer makers the same diagnosis points to \textbf{widening}: the best quote is less extreme,
+so a wider price keeps most of the flow while covering the selection. What transfers directly: measure realized vs
+priced hit rate by bucket (sport, legs, same-game, price band) continuously; flag combos requested by many accounts
+in a short window; and keep per-ticket max loss small on long shots, where both the noise and the losses are.
+
+\section{Limitations and next steps}
+\begin{itemize}
+\item \textbf{Price off the market's information.} Blend our fair toward recent executed prices on similar combos,
+  and price legs off de-vigged sharp-book lines instead of Polymarket midpoints. The largest expected improvement.
+\item \textbf{Refuse combos that already traded anywhere on the venue,} not only those we filled. Untested.
+\item \textbf{Hit-rate correction by bucket,} fitted on weeks of fills rather than two days.
+\item \textbf{Size by uncertainty:} smaller max loss on long shots and many-leg combos; drop the $2\times$ allowance
+  for ``reducing'' trades. The 10 worst tickets decide the sign of every result here.
+\item \textbf{Hedging is not simulated.} The leg-spread charge prices it, but every combo is held to settlement.
+\item \textbf{In play needs fast inputs:} a live sharp-book feed and score events that pull quotes.
+\item \textbf{The fill model is the largest assumption.} It ignores requesters who would have walked away from a
+  worse best price or taken ours on an RFQ that never traded, and other makers' reactions to us. A real maker on tiny
+  size would measure true win rates.
+\item \textbf{Short sample.} Three windows of about two days; priced vs actual hit rate is more stable than P\&L.
+\item \textbf{Correlation classes are coarse,} and player props cannot be oriented without roster data. Every
+  correlation setting lost on the test, so this is not the binding problem.
+\end{itemize}
+
+\appendix
+\section{Reproducing the results}
+Code: \url{https://github.com/jessech9/polymarket-combo-rfq-bot}. The recorded data ($\sim$6\,GB a day compressed)
+is not in the repository; the recorder rebuilds it under \code{data/raw} and \code{data/norm}.
+{\footnotesize
+\begin{verbatim}
+START=20261210-00 END=20261212-04 ./run_all.sh   # frozen v1, test window
+python3 experiments/challenger/norepeat.py   --start 20261212-04 --end 20261214-06 \
+    --tag v2_test
+python3 experiments/challenger/v2b_shadow.py --start 20261212-04 --end 20261214-06 \
+    --tag v2b_test
+python3 experiments/challenger/v2i_shadow.py --start 20261212-04 --end 20261214-06 \
+    --tag v2i_test
+python3 -m rfqbot.backtest --sample 0.005 --start 20261212-04 --end 20261214-06 \
+    --tag v1_ctrl
+python3 experiments/challenger/score_all.py \
+    data/norm/settle/cutoff_20261214-0630.parquet
+\end{verbatim}
+}
+
+\end{document}
