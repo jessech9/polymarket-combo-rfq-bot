@@ -244,7 +244,7 @@ Trades that reduce exposure on every market they touch may use twice the gross g
 
 \paragraph{No future information.} Events are processed in time order: price snapshots, RFQs, trade broadcasts,
 settlements at their resolution time, an hourly mark. Each decision sees only snapshots with an earlier timestamp.
-The correlation table is fitted on games that finished before the feed was recorded.
+The correlation table is fitted on games that started before the feed was recorded.
 
 \paragraph{Fill model.} If an RFQ traded and our quote was at least as good for the requester as the executed price,
 the requester is assumed to take ours (at our price, up to our size). Last look first re-prices the combo with the
@@ -267,7 +267,7 @@ phase & dates (UTC) & what happened \\
 \midrule
 development & Dec 8 20:00 -- Dec 10 00:00 & bot built and debugged on this data; v1 frozen Dec 9 22:40 \\
 v1 test & Dec 10 00:00 -- Dec 12 04:00 & v1 run once, unchanged \\
-fixes frozen & Dec 12 & v2, v2b, v2i frozen before the new window was recorded \\
+fixes frozen & Dec 12 & v2, v2b, v2i frozen before any new-window data was looked at \\
 new window & Dec 12 04:00 -- Dec 14 06:00 & all four versions run once, v1 as the control \\
 scoring & Dec 14 06:30 & all versions scored at one settlement cutoff \\
 \bottomrule
@@ -287,8 +287,9 @@ it), not on the bot's own P\&L (\code{experiments/markouts}, \code{experiments/m
   between-requester variance at zero on 13,673 executed RFQs. \emph{No requester-based pricing.}
 \item \textbf{Biased leg prices?} On 1,062 liquid pre-game markets, favourites win at their price (+0.1 points, 90\%
   interval $-1.2$ to $+3.0$). \emph{No leg recalibration.}
-\item \textbf{Margin.} A flat margin of $r \times$ fair would have won the trades whose winner charged at least $r$;
-  30-minute P\&L is negative below about 3\%. \emph{Base edge stays 3\%.}
+\item \textbf{Margin.} A flat margin of $r \times$ fair would have won the trades whose winner charged at least $r$.
+  Their 30-minute P\&L turned positive between 3\% and 6\%, and their settled P\&L was positive at every margin; the
+  bot's quoted margins (median above 6\%) sit where both are non-negative. \emph{Base edge stays 3\%.}
 \item \textbf{Esports} was the worst sport on the development window (20 settled fills, $-\$410$), but its pre-game
   mids are calibrated and all 20 fills were cross-game. Picking the worst of seven sports after the fact is not
   evidence of a pricing error. \emph{No esports rule.}
@@ -354,6 +355,42 @@ in-play games quoted & 1,483 & $-\$3{,}463$ & +\$5,771 \\
 Every variant loses, so the loss is not a correlation-tuning problem; turning risk limits off or quoting live games
 makes it larger once settled. (Mid-test, ``risk controls off'' showed +\$5,075 and ``in play'' +\$4,101; both
 reversed as large tickets settled.)
+
+\subsection{Breakdowns, exposure and swings (v1, test window)}
+\code{experiments/challenger/breakdown.py} gives settled P\&L by market type and combo size, at the same
+cutoff:
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{lrrr@{\hspace{1.5em}}lrrr}
+\toprule
+sport & fills & settled P\&L & expected & legs & fills & settled P\&L & expected \\
+\midrule
+soccer & 377 & $-\$1{,}561$ & +\$1,071 & 2 & 355 & $-\$2{,}640$ & +\$844 \\
+mixed sports & 104 & $-\$21$ & +\$121 & 3 & 66 & $-\$602$ & +\$250 \\
+esports & 79 & $-\$280$ & +\$180 & 4--5 & 88 & $-\$305$ & +\$245 \\
+basketball & 33 & $-\$954$ & +\$96 & 6--8 & 74 & +\$250 & +\$145 \\
+football & 20 & +\$296 & +\$30 & 9+ & 55 & +\$256 & +\$103 \\
+tennis, hockey, MMA, other & 25 & $-\$521$ & +\$89 & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Two-leg combos carry the whole loss; combos of six or more legs made money. By sport, soccer (most of the
+volume) and basketball lost most. Combos with same-game legs lost \$1,965 on 378 fills, cross-game \$1,076 on 252.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{reports/figures/exposure.png}
+\caption{Inventory over the v1 test replay: collateral at risk, largest single-game exposure, largest market delta.}
+\label{fig:exposure}
+\end{figure}
+
+\noindent Collateral at risk peaked at \$24,735 (49\% of capital, against a 60\% limit); the largest game exposure
+stayed at its 4\% cap (about \$2,000); the largest market delta was \$898 per 1.00 of probability. \textbf{Correlated
+exposure:} a Monte Carlo of the open book at the end of the replay (4,000 draws) gives a 99\% VaR of \$2,618 with the
+pricing correlations against \$2,341 with independent legs, so same-game correlation adds about \$280 to the tail.
+\textbf{Swings} on realized plus marked P\&L during the replay: maximum downswing \$2,661, maximum upswing \$1,625.
 
 \subsection{All versions on all windows}
 
@@ -461,7 +498,7 @@ noisiest prices (long shots) carry the largest tickets relative to their premium
 
 \section{What I changed and what I rejected}
 All changes are patches on top of the frozen v1 (\code{rfqbot/} unchanged), in
-\code{experiments/challenger/}, each frozen with a fingerprint before the window it is judged on (\code{FREEZE\_V2.md}).
+\code{experiments/challenger/}, each frozen with a fingerprint before any data it is judged on was looked at (\code{FREEZE\_V2.md}).
 
 \begin{table}[H]
 \centering\small
